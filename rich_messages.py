@@ -363,6 +363,25 @@ async def stream_rich_message(
             sess.close()
 
 
+async def send_rich_message(
+    bot_token: str,
+    chat_id: int,
+    markdown: str,
+    reply_markup: Optional[dict] = None,
+    session: Optional[requests.Session] = None,
+) -> dict[str, Any]:
+    """Send a rich message immediately, with no draft streaming."""
+    owns_session = session is None
+    sess = session or requests.Session()
+    try:
+        return await asyncio.to_thread(
+            _post_rich_message, bot_token, chat_id, markdown, reply_markup, sess
+        )
+    finally:
+        if owns_session:
+            sess.close()
+
+
 async def stream_rich_then_animation(
     bot_token: str,
     chat_id: int,

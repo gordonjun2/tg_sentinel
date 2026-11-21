@@ -53,6 +53,7 @@ from user_sweep import user_sweep_loop
 from ai_enrichment import process_enrichment, buffer, admin_buffer
 from rich_messages import (
     STREAM_CHUNK_DELAY_SECONDS,
+    send_rich_message,
     stream_rich_message,
     stream_rich_then_animation,
     warm_onboarding_animations,
@@ -827,7 +828,7 @@ async def handle_admin_decision(
     user_data = db.get_user(user_id)
 
     if not user_data:
-        await query.edit_message_text("User not found in database.")
+        await query.message.reply_text("User not found in database.")
         return
 
     # Target group depends on which approve button was pressed
@@ -842,7 +843,7 @@ async def handle_admin_decision(
     try:
         member = await context.bot.get_chat_member(target_group_id, user_id)
         if member.status not in ["left", "kicked", "banned"]:
-            await query.edit_message_text(
+            await query.message.reply_text(
                 "User is already a member of the target group."
             )
             return
@@ -859,15 +860,10 @@ async def handle_admin_decision(
             )
 
             # Notify user with new link
-            await stream_rich_message(
-                BOT_TOKEN,
-                user_id,
-                approved_invite_markdown(invite_link),
-                None,
-                STREAM_CHUNK_DELAY_SECONDS,
-                None,
+            await send_rich_message(
+                BOT_TOKEN, user_id, approved_invite_markdown(invite_link)
             )
-            await query.edit_message_text(
+            await query.message.reply_text(
                 f"User {user_data.username or user_id} was already approved. Sent new invite link."
             )
         except telegram.error.BadRequest as e:
@@ -886,7 +882,7 @@ async def handle_admin_decision(
         user_data.state != UserState.PENDING_APPROVAL
         and user_data.state != UserState.PENDING_REJECTION
     ):
-        await query.edit_message_text("This request is no longer valid.")
+        await query.message.reply_text("This request is no longer valid.")
         return
 
     if action in ("approve_main", "approve_sub"):
@@ -916,13 +912,8 @@ async def handle_admin_decision(
             db.update_user(user_data)
 
             # Notify user
-            await stream_rich_message(
-                BOT_TOKEN,
-                user_id,
-                approved_invite_markdown(invite_link),
-                None,
-                STREAM_CHUNK_DELAY_SECONDS,
-                None,
+            await send_rich_message(
+                BOT_TOKEN, user_id, approved_invite_markdown(invite_link)
             )
 
             # Remove inline keyboard and update message text
