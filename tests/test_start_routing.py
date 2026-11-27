@@ -22,7 +22,6 @@ from database import UserData, UserState
 from bot import (
     begin_apply_survey,
     member_start_owns_reply,
-    resolve_serendip_branch,
     resolve_start_branch,
 )
 from onboarding_copy import survey_question_markdown
@@ -112,14 +111,62 @@ def test_begin_apply_survey_approved_does_not_reset():
     assert user.answers == {"0": "done"}
 
 
-def test_resolve_serendip_branch():
-    assert resolve_serendip_branch(is_member=True) == "member"
-    assert resolve_serendip_branch(is_member=False) == "gate"
-
-
 def test_member_start_owns_reply_matrix():
     # Deep-link /start is answered by Serendip's main menu (shared bot):
     # the gate bot stays silent so the group link is not sent twice.
     assert member_start_owns_reply(deep_link=True) is False
     # Plain /start is handled only here: it must return the group link.
     assert member_start_owns_reply(deep_link=False) is True
+
+
+import asyncio
+from types import SimpleNamespace
+
+from bot import find_target_membership
+
+
+class _FakeBot:
+    def __init__(self, statuses, chats):
+        self._statuses = statuses
+        self._chats = chats
+
+    async def get_chat_member(self, group_id, user_id):
+        status = self._statuses[group_id]
+        if isinstance(status, Exception):
+            raise status
+        return SimpleNamespace(status=status)
+
+    async def get_chat(self, group_id):
+        return self._chats[group_id]
+
+
+from bot import TARGET_GROUP_IDS
+
+_MAIN, _SUB = TARGET_GROUP_IDS
+_CHATS = {
+    _MAIN: SimpleNamespace(username="main", invite_link=None),
+    _SUB: SimpleNamespace(username=None, invite_link="https://t.me/+sub"),
+}
+
+
+def _membership(statuses):
+    return asyncio.run(find_target_membership(_FakeBot(statuses, _CHATS), 1))
+
+
+def test_membership_main_group():
+    assert _membership({_MAIN: "member", _SUB: "left"}) == (True, "https://t.me/main")
+
+
+def test_membership_sub_group_only_uses_sub_link():
+    assert _membership({_MAIN: "left", _SUB: "member"}) == (True, "https://t.me/+sub")
+
+
+def test_membership_main_lookup_error_falls_through_to_sub():
+    assert _membership({_MAIN: RuntimeError("x"), _SUB: "member"}) == (
+        True,
+        "https://t.me/+sub",
+    )
+
+
+def test_membership_neither_group():
+    assert _membership({_MAIN: "left", _SUB: "kicked"}) == (False, None)

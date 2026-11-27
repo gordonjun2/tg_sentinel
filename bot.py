@@ -60,14 +60,12 @@ from rich_messages import (
 )
 from onboarding_copy import (
     INTRO_MARKDOWN,
-    SERENDIP_PITCH_MARKDOWN,
     approved_invite_markdown,
     approved_resume_markdown,
-    member_start_markdown,
+    MEMBER_INTRO_MARKDOWN,
+    SISC_WEBSITE_URL,
     pending_approval_markdown,
     rejection_markdown,
-    serendip_gate_markdown,
-    serendip_member_followup_markdown,
     survey_buttons_only_prefix,
     survey_complete_markdown,
     survey_in_progress_markdown,
@@ -75,7 +73,6 @@ from onboarding_copy import (
     survey_text_only_prefix,
 )
 from onboarding_media import (
-    SERENDIP_WELCOME_ANIM,
     SISC_WELCOME_ANIM,
     require_onboarding_gifs,
 )
@@ -143,12 +140,6 @@ def resolve_start_branch(*, is_member: bool, state: UserState) -> str:
     if state == UserState.IN_SURVEY:
         return "in_survey"
     return "apply"
-
-
-def resolve_serendip_branch(*, is_member: bool) -> str:
-    if is_member:
-        return "member"
-    return "gate"
 
 
 def member_start_owns_reply(*, deep_link: bool) -> bool:
@@ -330,6 +321,24 @@ async def handle_pinned_message(update: Update, context: ContextTypes.DEFAULT_TY
     logger.info(f"Tracked pinned message: {pinned_id}")
 
 
+async def find_target_membership(bot, user_id: int) -> tuple[bool, Optional[str]]:
+    """Return (is_member, group_link) for the main group or the sub group."""
+    for group_id in TARGET_GROUP_IDS:
+        try:
+            member = await bot.get_chat_member(group_id, user_id)
+        except Exception:
+            continue
+        if member.status in ("left", "kicked", "banned"):
+            continue
+        try:
+            chat = await bot.get_chat(group_id)
+        except Exception:
+            return True, None
+        link = f"https://t.me/{chat.username}" if chat.username else chat.invite_link
+        return True, link
+    return False, None
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle the /start command."""
     # Only allow in private chats
@@ -344,41 +353,35 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not user_data:
         user_data = db.create_user(user_id, username)
 
-    is_member = False
-    group_link = None
-    try:
-        member = await context.bot.get_chat_member(TARGET_GROUP_ID, user_id)
-        if member.status not in ["left", "kicked", "banned"]:
-            is_member = True
-            chat = await context.bot.get_chat(TARGET_GROUP_ID)
-            if chat.username:
-                group_link = f"https://t.me/{chat.username}"
-            else:
-                group_link = chat.invite_link
-    except Exception:
-        # If we can't get member info, continue with the flow
-        pass
+    is_member, group_link = await find_target_membership(context.bot, user_id)
 
     branch = resolve_start_branch(is_member=is_member, state=user_data.state)
 
     if branch == "member":
         if not member_start_owns_reply(deep_link=bool(context.args)):
             return
-        member_rows = []
-        if group_link:
-            member_rows.append(
-                [InlineKeyboardButton("💬 Open SISC group", url=group_link)]
-            )
-        member_markup = (
-            InlineKeyboardMarkup(member_rows) if member_rows else None
+        member_markup = InlineKeyboardMarkup(
+            [
+                *(
+                    [[InlineKeyboardButton("💬 Open SISC group", url=group_link)]]
+                    if group_link
+                    else []
+                ),
+                [
+                    InlineKeyboardButton(
+                        "🚀 Launch Serendip", web_app=WebAppInfo(url=MINI_APP_URL)
+                    )
+                ],
+                [InlineKeyboardButton("🌐 SISC Website", url=SISC_WEBSITE_URL)],
+            ]
         )
         await stream_rich_then_animation(
             BOT_TOKEN,
             user_id,
-            member_start_markdown(has_group_link=bool(group_link)),
+            MEMBER_INTRO_MARKDOWN,
             SISC_WELCOME_ANIM,
             "sisc_welcome",
-            member_markup.to_dict() if member_markup else None,
+            member_markup.to_dict(),
             STREAM_CHUNK_DELAY_SECONDS,
             None,
         )
@@ -474,72 +477,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
 
     # apply: intro already sent with Apply keyboard; do not set IN_SURVEY here
-
-
-async def serendip_command(
-    update: Update, context: ContextTypes.DEFAULT_TYPE
-) -> None:
-    """Unlisted dogfood entry: Serendip pitch + Launch for SISC members."""
-    if update.effective_chat.type != "private":
-        return
-
-    user_id = update.effective_user.id
-    username = update.effective_user.username
-
-    user_data = db.get_user(user_id)
-    if not user_data:
-        user_data = db.create_user(user_id, username)
-
-    is_member = False
-    group_link = None
-    try:
-        member = await context.bot.get_chat_member(TARGET_GROUP_ID, user_id)
-        if member.status not in ["left", "kicked", "banned"]:
-            is_member = True
-            chat = await context.bot.get_chat(TARGET_GROUP_ID)
-            if chat.username:
-                group_link = f"https://t.me/{chat.username}"
-            else:
-                group_link = chat.invite_link
-    except Exception:
-        pass
-
-    branch = resolve_serendip_branch(is_member=is_member)
-
-    if branch == "member":
-        rows = [
-            [
-                InlineKeyboardButton(
-                    "🚀 Launch Serendip", web_app=WebAppInfo(url=MINI_APP_URL)
-                )
-            ]
-        ]
-        if group_link:
-            rows.append(
-                [InlineKeyboardButton("💬 Open SISC group", url=group_link)]
-            )
-        await stream_rich_then_animation(
-            BOT_TOKEN,
-            user_id,
-            SERENDIP_PITCH_MARKDOWN + "\n\n" + serendip_member_followup_markdown(),
-            SERENDIP_WELCOME_ANIM,
-            "serendip_welcome",
-            InlineKeyboardMarkup(rows).to_dict(),
-            STREAM_CHUNK_DELAY_SECONDS,
-            None,
-        )
-        return
-
-    await stream_rich_then_animation(
-        BOT_TOKEN,
-        user_id,
-        SERENDIP_PITCH_MARKDOWN + "\n\n" + serendip_gate_markdown(),
-        SERENDIP_WELCOME_ANIM,
-        "serendip_welcome",
-        None,
-        STREAM_CHUNK_DELAY_SECONDS,
-        None,
-    )
 
 
 async def handle_apply_join(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2108,13 +2045,13 @@ def main() -> None:
             user_sweep_loop(_get_downloader_client, app.bot)
         )
         app.create_task(_rss_monitor_loop())
-        # Warm animation file_ids so /start and /serendip reuse Telegram CDN
+        # Warm animation file_ids so /start reuse Telegram CDN
         # instead of re-uploading (buttons + GIF arrive in one fast send).
         app.create_task(
             warm_onboarding_animations(
                 BOT_TOKEN,
                 ADMIN_GROUP_ID,
-                [SISC_WELCOME_ANIM, SERENDIP_WELCOME_ANIM],
+                [SISC_WELCOME_ANIM],
                 None,
             )
         )
@@ -2139,11 +2076,6 @@ def main() -> None:
 
     # Add handlers with appropriate filters
     application.add_handler(CommandHandler("start", start, filters=private_chat_filter))
-    application.add_handler(
-        CommandHandler(
-            "serendip", serendip_command, filters=private_chat_filter
-        )
-    )
     application.add_handler(
         CommandHandler(
             "help", help_command, filters=private_chat_filter | admin_group_filter

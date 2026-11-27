@@ -1,3 +1,5 @@
+SISC_WEBSITE_URL = "https://www.sisc.club/"
+
 INTRO_MARKDOWN = """👋 Welcome to the **Super-Individual Secret Club**!
 
 *We're a space where sharp minds gather to stay AI-ready, challenge boundaries, and explore bold ideas shaping the future.*
@@ -9,11 +11,11 @@ To keep this circle intentional, we ask a few quick questions before letting you
 🌐 [Learn more about us](https://www.sisc.club/)
 """
 
-SERENDIP_PITCH_MARKDOWN = """# Serendip
+MEMBER_INTRO_MARKDOWN = """👋 Welcome back to the **Super-Individual Secret Club**!
 
-*People who fit, found quietly.*
+*We're a space where sharp minds gather to stay AI-ready, challenge boundaries, and explore bold ideas shaping the future.*
 
-Share who you are and what you seek. The Mini App surfaces the ones who resonate, then steps aside.
+You're already in. Jump back into the group or explore more below.
 """
 
 
@@ -66,30 +68,6 @@ def rejection_markdown(reason: str) -> str:
         f"**Reason:** {reason}\n\n"
         "*You can send /start again later if you want to re-apply.*"
     )
-
-
-def member_start_markdown(*, has_group_link: bool) -> str:
-    if has_group_link:
-        return (
-            "## You are in\n\n"
-            "*Open the SISC group when you are ready.*"
-        )
-    return (
-        "## You are in\n\n"
-        "*You are already a member of the SISC group.*"
-    )
-
-
-def serendip_gate_markdown() -> str:
-    return (
-        "**SISC access comes first.**\n\n"
-        "*Serendip is for members of the club.*\n\n"
-        "Send /start to apply. Come back with /serendip once you are in."
-    )
-
-
-def serendip_member_followup_markdown() -> str:
-    return "*Open the Mini App below when you are ready.*"
 
 
 def approved_resume_markdown() -> str:

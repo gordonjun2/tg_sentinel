@@ -1,12 +1,9 @@
 from onboarding_copy import (
     INTRO_MARKDOWN,
-    SERENDIP_PITCH_MARKDOWN,
+    MEMBER_INTRO_MARKDOWN,
     approved_invite_markdown,
-    member_start_markdown,
     pending_approval_markdown,
     rejection_markdown,
-    serendip_gate_markdown,
-    serendip_member_followup_markdown,
     survey_complete_markdown,
     survey_question_markdown,
 )
@@ -25,30 +22,17 @@ def test_intro_is_sisc_only_no_serendip_product():
     assert "SISC access first" not in INTRO_MARKDOWN
 
 
-def test_serendip_pitch_has_product_without_gate():
-    assert "# Serendip" in SERENDIP_PITCH_MARKDOWN
-    assert "Mini App" in SERENDIP_PITCH_MARKDOWN
-    assert "SISC access" not in SERENDIP_PITCH_MARKDOWN
-    assert "found quietly" in SERENDIP_PITCH_MARKDOWN
+def test_member_intro_has_no_serendip_and_no_survey_pitch():
+    assert "Super-Individual Secret Club" in MEMBER_INTRO_MARKDOWN
+    assert "Serendip" not in MEMBER_INTRO_MARKDOWN
+    assert "quick questions" not in MEMBER_INTRO_MARKDOWN
 
 
 def test_public_status_copy_omits_serendip_cta():
     assert "Serendip" not in survey_complete_markdown()
     assert "Serendip" not in approved_invite_markdown("https://t.me/+x")
-    assert "Serendip" not in member_start_markdown(has_group_link=True)
-    assert "Serendip" not in member_start_markdown(has_group_link=False)
     assert "Serendip" not in pending_approval_markdown()
     assert "Serendip" not in rejection_markdown("Nope")
-
-
-def test_serendip_command_copy():
-    gate = serendip_gate_markdown()
-    assert "SISC" in gate
-    assert "/start" in gate
-    assert "/serendip" in gate
-    followup = serendip_member_followup_markdown()
-    assert "Mini App" in followup
-    assert "##" not in followup
 
 
 def test_survey_question_uses_one_based_of_total():
@@ -74,17 +58,11 @@ def test_rejection_includes_reason():
     assert "**Reason:**" in text
 
 
-def test_survey_complete_and_pending_and_member_followup():
+def test_survey_complete_and_pending():
     complete = survey_complete_markdown()
     assert "Application received" in complete
     assert "*Thanks for completing the questions.*" in complete
     assert "Pending review" in pending_approval_markdown()
-    with_link = member_start_markdown(has_group_link=True)
-    without_link = member_start_markdown(has_group_link=False)
-    assert "You are in" in with_link
-    assert "Open the SISC group when you are ready." in with_link
-    assert "You are in" in without_link
-    assert "already a member" in without_link
 
 
 def test_approved_invite_includes_link():
