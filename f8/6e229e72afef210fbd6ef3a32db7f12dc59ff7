@@ -1,0 +1,33 @@
+bot.py
+  s_cdbae6716c601f::t_3c2a3f48df4064 65-66,324-341,356,363-376,381,384,2048,2054
+onboarding_copy.py
+  s_cdbae6716c601f::t_3c2a3f48df4064 1-2,14,16,18
+onboarding_media.py
+  s_cdbae6716c601f::t_3c2a3f48df4064 15
+tests/test_onboarding_copy.py
+  s_cdbae6716c601f::t_5732cd816f9f41 3,25-28,61
+tests/test_start_routing.py
+  s_cdbae6716c601f::t_5732cd816f9f41 120-142,146-172
+  s_cdbae6716c601f::t_0c5ae3dbfc2e18 143-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f86e229e72afef210fbd6ef3a32db7f12dc59ff7",
+  "prompts": {},
+  "humans": {
+    "h_54650ae5e74c9c": {
+      "author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  },
+  "sessions": {
+    "s_cdbae6716c601f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b86374ba-ac48-4c7d-9fa0-fe0f3c30d3e9",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  }
+}
