@@ -1,0 +1,29 @@
+user_store.py
+  s_28e9d19c5ae906::t_17761208063431 216-229
+bot.py
+  s_28e9d19c5ae906::t_17761208063431 1236-1238,1242-1243
+  s_28e9d19c5ae906::t_0d541d1d2fc2b3 1235
+database.py
+  s_28e9d19c5ae906::t_17761208063431 172-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c6f59bedcc2daa28e58447d324ef66602890bbcb",
+  "prompts": {},
+  "humans": {
+    "h_54650ae5e74c9c": {
+      "author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  },
+  "sessions": {
+    "s_28e9d19c5ae906": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "68a624d4-adb1-48fc-9fda-42f05084c973",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  }
+}
