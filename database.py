@@ -169,6 +169,9 @@ class Database:
     def delete_pending_approval_users(self) -> int:
         return self.users.delete_pending_approval_users()
 
+    def find_user_id_by_group_username(self, username: str) -> Optional[int]:
+        return self.users.find_user_id_by_group_username(username)
+
     def get_active_transcription(self) -> Optional[TranscriptionStatus]:
         """Get the currently active transcription if any."""
         with sqlite3.connect(self.db_path) as conn:

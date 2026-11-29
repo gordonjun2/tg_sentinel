@@ -213,6 +213,20 @@ class UserStore:
 
     # -- group members -------------------------------------------------------
 
+    def find_user_id_by_group_username(self, username: str) -> Optional[int]:
+        """Most recently seen user_id with this username in any tracked group."""
+        row = self._run(
+            lambda c: c.execute(
+                """
+                SELECT user_id FROM group_members
+                WHERE lower(username) = lower(%s)
+                ORDER BY last_seen_at DESC LIMIT 1
+                """,
+                (username,),
+            ).fetchone()
+        )
+        return row["user_id"] if row else None
+
     def count_group_members(self, group_id: int) -> int:
         return self._run(
             lambda c: c.execute(

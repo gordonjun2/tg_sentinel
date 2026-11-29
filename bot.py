@@ -1233,10 +1233,14 @@ async def invite_main_command(
                 user_id = user.user_id
                 break
         if user_id is None:
+            user_id = await asyncio.to_thread(
+                db.find_user_id_by_group_username, identifier
+            )
+        if user_id is None:
             await update.message.reply_text(
                 f"❌ Couldn't resolve @{identifier}. Use their numeric Telegram "
-                "user ID, or have them /start the bot once so they are in the "
-                "database."
+                "user ID, or have them /start the bot once or join a tracked "
+                "group so they are in the database."
             )
             return
 
