@@ -654,7 +654,7 @@ def _event_md(index: int, entry: dict) -> str:
     for q in evidence:
         lines.append(f"> “{q}”")
     lines.append("")
-    lines.append("| | |")
+    lines.append("| Field | Details |")
     lines.append("|---|---|")
     for emoji, label, value in _event_rows(entry):
         lines.append(f"| {emoji} {label} | {cell(value)} |")
