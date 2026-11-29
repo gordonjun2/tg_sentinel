@@ -1,0 +1,24 @@
+luma_discovery.py
+  s_8eb3f425f56aad::t_641bab4a37f908 657
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "774904d9703882d12fcd710b8bc4d5f56ef99f2b",
+  "prompts": {},
+  "humans": {
+    "h_54650ae5e74c9c": {
+      "author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  },
+  "sessions": {
+    "s_8eb3f425f56aad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5125e1df-190c-4b15-9442-69152824ec60",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  }
+}
