@@ -30,7 +30,6 @@ from pyrogram.errors import FloodWait
 from config import (
     BOT_TOKEN,
     TARGET_GROUP_ID,
-    TARGET_SUB_GROUP_ID,
     TELEGRAM_API_KEY,
     TELEGRAM_HASH,
     USER_SWEEP_INTERVAL_MINUTES,
@@ -40,7 +39,7 @@ from database import db as default_db
 
 logger = logging.getLogger(__name__)
 
-TARGET_GROUP_IDS = (TARGET_GROUP_ID, TARGET_SUB_GROUP_ID)
+TARGET_GROUP_IDS = (TARGET_GROUP_ID,)
 
 
 def get_peer_type(peer_id: int) -> str:

@@ -233,6 +233,18 @@ class UserStore:
         )
         return row["user_id"] if row else None
 
+    def get_group_memberships(self, user_id: int) -> List[dict]:
+        """Every group_members row for this user (any tracked group)."""
+        return self._run(
+            lambda c: c.execute(
+                """
+                SELECT telegram_group_id, username, status, left_at
+                FROM group_members WHERE user_id = %s
+                """,
+                (user_id,),
+            ).fetchall()
+        )
+
     def count_group_members(self, group_id: int) -> int:
         return self._run(
             lambda c: c.execute(

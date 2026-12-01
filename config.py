@@ -26,15 +26,6 @@ try:
 except ValueError:
     raise ValueError("TARGET_GROUP_ID must be a valid integer")
 
-# Sub target group used by the gating flow's "Approve (Sub)" action
-TARGET_SUB_GROUP_ID = os.getenv("TARGET_SUB_GROUP_ID")
-if not TARGET_SUB_GROUP_ID:
-    raise ValueError("TARGET_SUB_GROUP_ID not found in environment variables")
-try:
-    TARGET_SUB_GROUP_ID = int(TARGET_SUB_GROUP_ID)
-except ValueError:
-    raise ValueError("TARGET_SUB_GROUP_ID must be a valid integer")
-
 
 def require_mini_app_url(raw: str | None) -> str:
     if not raw or not raw.strip():

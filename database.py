@@ -169,6 +169,9 @@ class Database:
     def delete_pending_approval_users(self) -> int:
         return self.users.delete_pending_approval_users()
 
+    def get_group_memberships(self, user_id: int) -> List[dict]:
+        return self.users.get_group_memberships(user_id)
+
     def find_user_id_by_group_username(self, username: str) -> Optional[int]:
         return self.users.find_user_id_by_group_username(username)
 

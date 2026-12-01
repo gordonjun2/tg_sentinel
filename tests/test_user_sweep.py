@@ -147,12 +147,12 @@ def test_user_roundtrip(database):
     u.state = UserState.PENDING_APPROVAL
     u.answers = {"0": "Alice", "1": "ACME"}
     u.invite_links = ["https://t.me/+x"]
-    u.approval_group = "sub"
+    u.approval_group = "main"
     database.update_user(u)
     got = database.get_user(9_000_000_001)
     assert got.answers == {"0": "Alice", "1": "ACME"}
     assert got.invite_links == ["https://t.me/+x"]
-    assert got.approval_group == "sub"
+    assert got.approval_group == "main"
     assert [x.user_id for x in database.get_pending_requests()] == [9_000_000_001]
     assert database.delete_pending_approval_users() == 1
     assert database.get_user(9_000_000_001) is None

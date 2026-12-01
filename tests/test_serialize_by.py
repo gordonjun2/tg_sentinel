@@ -20,7 +20,7 @@ def test_same_key_runs_serially_different_keys_in_parallel():
     async def run():
         await asyncio.gather(
             handler(_update("approve_main_1"), None),
-            handler(_update("approve_sub_1"), None),
+            handler(_update("reject_1"), None),
             handler(_update("approve_main_2"), None),
         )
 

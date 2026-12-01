@@ -6,7 +6,6 @@ _REQUIRED_ENV = {
     "BOT_TOKEN": "1:tok",
     "ADMIN_GROUP_ID": "-1001",
     "TARGET_GROUP_ID": "-1002",
-    "TARGET_SUB_GROUP_ID": "-1003",
     "GOOGLE_DRIVE_MAIN_FOLDER_ID": "x",
     "GOOGLE_DRIVE_DISCUSSION_INSIGHTS_FOLDER_ID": "x",
     "GOOGLE_DRIVE_TRANSCRIPTIONS_FOLDER_ID": "x",
@@ -142,11 +141,8 @@ class _FakeBot:
 
 from bot import TARGET_GROUP_IDS
 
-_MAIN, _SUB = TARGET_GROUP_IDS
-_CHATS = {
-    _MAIN: SimpleNamespace(username="main", invite_link=None),
-    _SUB: SimpleNamespace(username=None, invite_link="https://t.me/+sub"),
-}
+(_MAIN,) = TARGET_GROUP_IDS
+_CHATS = {_MAIN: SimpleNamespace(username="main", invite_link=None)}
 
 
 def _membership(statuses):
@@ -154,19 +150,13 @@ def _membership(statuses):
 
 
 def test_membership_main_group():
-    assert _membership({_MAIN: "member", _SUB: "left"}) == (True, "https://t.me/main")
+    assert _membership({_MAIN: "member"}) == (True, "https://t.me/main")
 
 
-def test_membership_sub_group_only_uses_sub_link():
-    assert _membership({_MAIN: "left", _SUB: "member"}) == (True, "https://t.me/+sub")
+def test_membership_lookup_error_is_not_member():
+    assert _membership({_MAIN: RuntimeError("x")}) == (False, None)
 
 
-def test_membership_main_lookup_error_falls_through_to_sub():
-    assert _membership({_MAIN: RuntimeError("x"), _SUB: "member"}) == (
-        True,
-        "https://t.me/+sub",
-    )
-
-
-def test_membership_neither_group():
-    assert _membership({_MAIN: "left", _SUB: "kicked"}) == (False, None)
+def test_membership_left_or_kicked():
+    assert _membership({_MAIN: "left"}) == (False, None)
+    assert _membership({_MAIN: "kicked"}) == (False, None)

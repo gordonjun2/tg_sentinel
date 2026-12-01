@@ -25,7 +25,7 @@ class UserData:
     join_datetime: datetime
     invite_links: List[str] = None  # List of invite link IDs given to this user
     approval_group: Optional[str] = (
-        None  # Which group the approval was for: "main" or "sub"
+        None  # Which group the approval was for (always "main" now)
     )
     rejection_message_id: Optional[int] = (
         None  # Message ID for rejection reason request

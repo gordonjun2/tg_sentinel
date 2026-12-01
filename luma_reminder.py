@@ -18,13 +18,12 @@ from config import (
     OPENAI_API_KEY,
     OPENAI_ENRICHMENT_MODEL,
     TARGET_GROUP_ID,
-    TARGET_SUB_GROUP_ID,
     TELEGRAM_API_KEY,
     TELEGRAM_HASH,
 )
 
-# Groups that receive the Luma reminder (source pinned-event scan stays on main)
-REMINDER_GROUP_IDS = (TARGET_GROUP_ID, TARGET_SUB_GROUP_ID)
+# Groups that receive the Luma reminder
+REMINDER_GROUP_IDS = (TARGET_GROUP_ID,)
 from llm_chain import LLMChainError, run_llm_chain
 from luma_scraper import SGT, get_event_details
 

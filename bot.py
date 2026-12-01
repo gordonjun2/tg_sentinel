@@ -31,7 +31,6 @@ from config import (
     BOT_TOKEN,
     ADMIN_GROUP_ID,
     TARGET_GROUP_ID,
-    TARGET_SUB_GROUP_ID,
     SURVEY_QUESTIONS,
     GOOGLE_DRIVE_TRANSCRIPTIONS_FOLDER_ID,
     GOOGLE_DRIVE_DISCUSSION_INSIGHTS_FOLDER_ID,
@@ -114,12 +113,7 @@ def admin_approval_keyboard(user_id: int) -> InlineKeyboardMarkup:
         [
             [
                 InlineKeyboardButton(
-                    "✅ Approve (Main)", callback_data=f"approve_main_{user_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "✅ Approve (Sub)", callback_data=f"approve_sub_{user_id}"
+                    "✅ Approve", callback_data=f"approve_main_{user_id}"
                 )
             ],
             [InlineKeyboardButton("❌ Reject", callback_data=f"reject_{user_id}")],
@@ -230,7 +224,7 @@ async def revoke_and_create_invite_link(
         raise e
 
 
-TARGET_GROUP_IDS = (TARGET_GROUP_ID, TARGET_SUB_GROUP_ID)
+TARGET_GROUP_IDS = (TARGET_GROUP_ID,)
 
 async def _record_group_member(user, chat_id: int) -> None:
     """Realtime join: insert the member now (unwelcomed). The user sweep sends
@@ -323,7 +317,7 @@ async def handle_pinned_message(update: Update, context: ContextTypes.DEFAULT_TY
 
 
 async def find_target_membership(bot, user_id: int) -> tuple[bool, Optional[str]]:
-    """Return (is_member, group_link) for the main group or the sub group."""
+    """Return (is_member, group_link) for the main group."""
     for group_id in TARGET_GROUP_IDS:
         try:
             member = await bot.get_chat_member(group_id, user_id)
@@ -529,7 +523,7 @@ def serialize_by(key_fn: Callable[[Update], object]):
 
 
 def _admin_decision_key(update: Update):
-    # callback data is approve_main_<id> / approve_sub_<id> / reject_<id>
+    # callback data is approve_main_<id> / reject_<id>
     return update.callback_query.data.rsplit("_", 1)[-1]
 
 
@@ -788,7 +782,7 @@ async def handle_admin_decision(
     t_answer = time.perf_counter() - t0
 
     # Extract decision and user_id from callback data
-    # (approve_main_<id>, approve_sub_<id> or reject_<id>)
+    # (approve_main_<id> or reject_<id>)
     action, user_id = query.data.rsplit("_", 1)
     user_id = int(user_id)
     user_data = await asyncio.to_thread(db.get_user, user_id)
@@ -797,13 +791,7 @@ async def handle_admin_decision(
         await query.message.reply_text("User not found in database.")
         return
 
-    # Target group depends on which approve button was pressed
-    if action == "approve_sub":
-        target_group_id = TARGET_SUB_GROUP_ID
-        target_label = "sub group"
-    else:
-        target_group_id = TARGET_GROUP_ID
-        target_label = "main group"
+    target_group_id = TARGET_GROUP_ID
 
     # Check if user is already in the target group
     try:
@@ -832,7 +820,7 @@ async def handle_admin_decision(
         await query.message.reply_text("This request is no longer valid.")
         return
 
-    if action in ("approve_main", "approve_sub"):
+    if action == "approve_main":
         # If user was in pending rejection, clean up the rejection message
         if (
             user_data.state == UserState.PENDING_REJECTION
@@ -855,7 +843,7 @@ async def handle_admin_decision(
 
             # If invite link creation successful, proceed with approval
             user_data.state = UserState.APPROVED
-            user_data.approval_group = "sub" if action == "approve_sub" else "main"
+            user_data.approval_group = "main"
             await asyncio.to_thread(db.update_user, user_data)
 
             # Notify user
@@ -869,7 +857,7 @@ async def handle_admin_decision(
                 chat_id=ADMIN_GROUP_ID,
                 text=(
                     f"Request from {user_data.username or user_id} has been approved "
-                    f"for the {target_label}."
+                    "for the main group."
                 ),
             )
             logger.info(
@@ -1095,7 +1083,7 @@ Note: Each invite link can only be used once and expires after use.
 /help - Show this help message
 /export - Export user data to CSV
 /stats - Show current statistics
-/resend\\_invite - Resend a fresh invite link to an approved user
+/resend\\_invite - Resend a fresh invite link to a group member
 /reset\\_pending\\_approval - Clear all pending approval records
 
 *AI Enrichment Commands:*
@@ -1211,48 +1199,53 @@ async def _resolve_user_id(identifier: str) -> Optional[int]:
 async def resend_invite_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    """Send an already-approved user a fresh one-time invite link (old one revoked)."""
+    """Send a fresh one-time invite link (old one revoked) to anyone in group_members.
+
+    Works for users who joined by invite link and never went through approval.
+    """
     if update.effective_chat.id != ADMIN_GROUP_ID:
         await update.message.reply_text(
             "This command can only be used in the admin group."
         )
         return
 
-    parts = (update.message.text or "").split(maxsplit=1)
-    if len(parts) < 2 or not parts[1].strip():
+    parts = (update.message.text or "").split()[1:]
+    if len(parts) != 1:
         await update.message.reply_text(
             "Usage: /resend_invite @username or /resend_invite <user_id>"
         )
         return
-    identifier = parts[1].strip().lstrip("@")
+    identifier = parts[0].lstrip("@")
+    target_group_id = TARGET_GROUP_ID
 
     user_id = await _resolve_user_id(identifier)
     if user_id is None:
         await update.message.reply_text(_UNRESOLVED_MSG.format(identifier=identifier))
         return
 
-    user_data = await asyncio.to_thread(db.get_user, user_id)
-    if user_data is None or user_data.state != UserState.APPROVED:
+    memberships = await asyncio.to_thread(db.get_group_memberships, user_id)
+    if not memberships:
         await update.message.reply_text(
-            f"❌ {identifier} is not an approved user, so there is no invite to resend."
+            f"❌ {identifier} is not in the group_members table, so no invite was sent."
         )
         return
-
-    if user_data.approval_group == "sub":
-        target_group_id, target_label = TARGET_SUB_GROUP_ID, "sub group"
-    else:
-        target_group_id, target_label = TARGET_GROUP_ID, "main group"
-    name = user_data.username or user_id
+    name = next((m["username"] for m in memberships if m["username"]), None) or user_id
 
     try:
         member = await context.bot.get_chat_member(target_group_id, user_id)
         if member.status in ("member", "administrator", "creator"):
             await update.message.reply_text(
-                f"ℹ️ {name} is already in the {target_label} — no invite sent."
+                f"ℹ️ {name} is already in the main group — no invite sent."
             )
             return
     except telegram.error.BadRequest:
         pass  # not in the group, continue
+
+    user_data = await asyncio.to_thread(db.get_user, user_id)
+    if user_data is None:
+        user_data = await asyncio.to_thread(
+            db.create_user, user_id, name if isinstance(name, str) else None
+        )
 
     try:
         invite_link = await revoke_and_create_invite_link(
@@ -1262,7 +1255,7 @@ async def resend_invite_command(
         if "rights to manage chat invite link" in str(e).lower():
             await update.message.reply_text(
                 f"⚠️ Cannot create invite link because bot needs admin rights "
-                f"in the {target_label}."
+                f"in the main group."
             )
             return
         raise
@@ -1277,109 +1270,8 @@ async def resend_invite_command(
         )
         return
     await update.message.reply_text(
-        f"✅ Sent {name} a new invite link for the {target_label} (old link revoked)."
+        f"✅ Sent {name} a new invite link for the main group (old link revoked)."
     )
-
-
-async def invite_main_command(
-    update: Update, context: ContextTypes.DEFAULT_TYPE
-) -> None:
-    """Invite a sub group member to the main group via a one-time invite link.
-
-    The user stays in the sub group; they just receive a fresh main-group
-    invite link (member_limit=1) in a private message.
-    """
-    # Only allow in admin group
-    if update.effective_chat.id != ADMIN_GROUP_ID:
-        await update.message.reply_text(
-            "This command can only be used in the admin group."
-        )
-        return
-
-    parts = (update.message.text or "").split(maxsplit=1)
-    if len(parts) < 2 or not parts[1].strip():
-        await update.message.reply_text(
-            "Usage: /invite_main @username or /invite_main <user_id>"
-        )
-        return
-    identifier = parts[1].strip().lstrip("@")
-
-    user_id = await _resolve_user_id(identifier)
-    if user_id is None:
-        await update.message.reply_text(_UNRESOLVED_MSG.format(identifier=identifier))
-        return
-
-    # Skip if the user is already in the main group
-    try:
-        main_member = await context.bot.get_chat_member(TARGET_GROUP_ID, user_id)
-        if main_member.status in ("member", "administrator", "creator"):
-            await update.message.reply_text(
-                f"ℹ️ User {main_member.user.username or user_id} is already a "
-                "member of the main group — no invite sent."
-            )
-            return
-    except telegram.error.BadRequest:
-        pass  # not in the main group, continue
-
-    # Verify the user is actually a member of the sub group
-    try:
-        member = await context.bot.get_chat_member(TARGET_SUB_GROUP_ID, user_id)
-        if member.status not in ("member", "administrator", "creator"):
-            await update.message.reply_text(
-                f"❌ User {member.user.username or user_id} is not a member of "
-                f"the sub group (status: {member.status})."
-            )
-            return
-        username = member.user.username
-    except telegram.error.BadRequest:
-        await update.message.reply_text(
-            f"❌ Couldn't find user {identifier} in the sub group."
-        )
-        return
-
-    # Reuse the existing DB record if present; otherwise create one
-    user_data = await asyncio.to_thread(db.get_user, user_id)
-    if user_data is None:
-        user_data = await asyncio.to_thread(db.create_user, user_id, username)
-
-    user_data.username = username or user_data.username
-    user_data.state = UserState.APPROVED
-    user_data.approval_group = "main"
-
-    try:
-        # Revoke previous links and create a new one-time link for the main group
-        # (also persists invite_links + state via update_user)
-        invite_link = await revoke_and_create_invite_link(
-            context.bot, user_data, TARGET_GROUP_ID
-        )
-    except telegram.error.BadRequest as e:
-        if "rights to manage chat invite link" in str(e).lower():
-            await update.message.reply_text(
-                "⚠️ Cannot create invite link because bot needs admin rights "
-                "in the main group."
-            )
-            return
-        raise e
-
-    # Notify the user
-    try:
-        await context.bot.send_message(
-            chat_id=user_id,
-            text=(
-                "You've been invited to join the main group! "
-                f"Click here to join: {invite_link}"
-            ),
-        )
-        await update.message.reply_text(
-            f"✅ Main group invite sent to {user_data.username or user_id} "
-            "(one-time link)."
-        )
-    except telegram.error.Forbidden:
-        await update.message.reply_text(
-            f"⚠️ Invite link created but couldn't message the user "
-            f"(they need to /start the bot first). Link for {user_data.username or user_id}: "
-            f"{invite_link}"
-        )
 
 
 async def transcribe_audio_command(
@@ -2031,8 +1923,7 @@ def main() -> None:
         ("help", "Show admin commands and features"),
         ("export", "Export user data to CSV"),
         ("stats", "Show current statistics"),
-        ("invite_main", "Invite a sub group member to the main group"),
-        ("resend_invite", "Resend a fresh invite link to an approved user"),
+        ("resend_invite", "Resend a fresh invite link to a group member"),
         ("transcribe_audio", "Transcribe an audio file"),
         ("check_transcription_status", "Check status of ongoing transcription"),
         ("enable_ai_insights", "Enable AI enrichment (target group)"),
@@ -2124,9 +2015,6 @@ def main() -> None:
     )
     application.add_handler(
         CommandHandler("stats", stats_command, filters=admin_group_filter)
-    )
-    application.add_handler(
-        CommandHandler("invite_main", invite_main_command, filters=admin_group_filter)
     )
     application.add_handler(
         CommandHandler(
@@ -2236,7 +2124,7 @@ def main() -> None:
     # Add message handlers
     application.add_handler(
         CallbackQueryHandler(
-            handle_admin_decision, pattern=r"^(approve_main|approve_sub|reject)_"
+            handle_admin_decision, pattern=r"^(approve_main|reject)_"
         )
     )
     # application.add_handler(CallbackQueryHandler(handle_survey_back_navigation, pattern=r'^survey_back$'))
