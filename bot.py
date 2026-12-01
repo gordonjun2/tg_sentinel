@@ -87,6 +87,7 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
 logger = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx URLs contain the bot token
 
 APPLY_JOIN_CALLBACK = "apply_join"
 
@@ -1195,7 +1196,7 @@ async def _resolve_user_id(identifier: str) -> Optional[int]:
     return await asyncio.to_thread(db.find_user_id_by_group_username, identifier)
 
 
-@serialize_by(lambda u: (u.message.text or "").strip().lower())
+@serialize_by(lambda u: ((u.effective_message.text if u.effective_message else "") or "").strip().lower())
 async def resend_invite_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
