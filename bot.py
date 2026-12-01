@@ -4,7 +4,9 @@ import json
 import random
 import sys
 from io import StringIO
-from typing import Optional
+import functools
+from collections import defaultdict
+from typing import Callable, Optional
 from telegram import (
     Update,
     InlineKeyboardButton,
@@ -31,7 +33,6 @@ from config import (
     TARGET_GROUP_ID,
     TARGET_SUB_GROUP_ID,
     SURVEY_QUESTIONS,
-    GOOGLE_DRIVE_MAIN_FOLDER_ID,
     GOOGLE_DRIVE_TRANSCRIPTIONS_FOLDER_ID,
     GOOGLE_DRIVE_DISCUSSION_INSIGHTS_FOLDER_ID,
     TELEGRAM_API_KEY,
@@ -218,7 +219,7 @@ async def revoke_and_create_invite_link(
 
         # Update user's invite links
         user_data.invite_links = [new_link.invite_link]
-        db.update_user(user_data)
+        await asyncio.to_thread(db.update_user, user_data)
 
         return new_link.invite_link
     except telegram.error.BadRequest as e:
@@ -349,9 +350,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     username = update.effective_user.username
 
     # Get or create user
-    user_data = db.get_user(user_id)
+    user_data = await asyncio.to_thread(db.get_user, user_id)
     if not user_data:
-        user_data = db.create_user(user_id, username)
+        user_data = await asyncio.to_thread(db.create_user, user_id, username)
 
     is_member, group_link = await find_target_membership(context.bot, user_id)
 
@@ -486,7 +487,7 @@ async def handle_apply_join(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         return
     user_id = update.effective_user.id
     username = update.effective_user.username
-    user_data = db.get_user(user_id) or db.create_user(user_id, username)
+    user_data = await asyncio.to_thread(db.get_user, user_id) or await asyncio.to_thread(db.create_user, user_id, username)
     started = begin_apply_survey(user_data)
     if started is None:
         await stream_rich_message(
@@ -498,7 +499,7 @@ async def handle_apply_join(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             None,
         )
         return
-    db.update_user(started)
+    await asyncio.to_thread(db.update_user, started)
     await stream_rich_message(
         BOT_TOKEN,
         user_id,
@@ -509,12 +510,36 @@ async def handle_apply_join(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     )
 
 
+# Handlers run concurrently (concurrent_updates=True), so serialize the ones that
+# read-modify-write a user's state: updates sharing a key run one at a time,
+# different keys still run in parallel. Locks are created on demand, one per key.
+_key_locks: defaultdict = defaultdict(asyncio.Lock)
+
+
+def serialize_by(key_fn: Callable[[Update], object]):
+    def decorator(handler):
+        @functools.wraps(handler)
+        async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
+            async with _key_locks[(handler.__name__, key_fn(update))]:
+                return await handler(update, context)
+
+        return wrapper
+
+    return decorator
+
+
+def _admin_decision_key(update: Update):
+    # callback data is approve_main_<id> / approve_sub_<id> / reject_<id>
+    return update.callback_query.data.rsplit("_", 1)[-1]
+
+
+@serialize_by(lambda u: u.effective_user.id)
 async def handle_survey_response(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     """Handle survey responses."""
     user_id = update.effective_user.id
-    user_data = db.get_user(user_id)
+    user_data = await asyncio.to_thread(db.get_user, user_id)
 
     if not user_data or user_data.state != UserState.IN_SURVEY:
         return
@@ -584,7 +609,7 @@ async def handle_survey_response(
     # Check if survey is complete
     if user_data.current_question >= len(SURVEY_QUESTIONS):
         user_data.state = UserState.PENDING_APPROVAL
-        db.update_user(user_data)
+        await asyncio.to_thread(db.update_user, user_data)
 
         # Notify user
         await stream_rich_message(
@@ -625,7 +650,7 @@ async def handle_survey_response(
         ):
             reply_markup = sisc_source_keyboard()
 
-            db.update_user(user_data)
+            await asyncio.to_thread(db.update_user, user_data)
             await stream_rich_message(
                 BOT_TOKEN,
                 user_id,
@@ -641,7 +666,7 @@ async def handle_survey_response(
             )
         else:
             # Ask next question normally
-            db.update_user(user_data)
+            await asyncio.to_thread(db.update_user, user_data)
             await stream_rich_message(
                 BOT_TOKEN,
                 user_id,
@@ -656,6 +681,7 @@ async def handle_survey_response(
             )
 
 
+@serialize_by(lambda u: u.effective_user.id)
 async def handle_survey_option_selection(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
@@ -667,7 +693,7 @@ async def handle_survey_option_selection(
     await query.edit_message_reply_markup(reply_markup=None)
 
     user_id = update.effective_user.id
-    user_data = db.get_user(user_id)
+    user_data = await asyncio.to_thread(db.get_user, user_id)
 
     if not user_data or user_data.state != UserState.IN_SURVEY:
         return
@@ -685,7 +711,7 @@ async def handle_survey_option_selection(
     # Check if "Referral" was selected
     if selected_option == "Referral":
         # Show confirmation and ask the referral question (without back button)
-        db.update_user(user_data)
+        await asyncio.to_thread(db.update_user, user_data)
         await stream_rich_message(
             BOT_TOKEN,
             user_id,
@@ -711,12 +737,12 @@ async def handle_survey_option_selection(
 
         # Move to the question after "Who is your referral?"
         user_data.current_question += 1
-        db.update_user(user_data)
+        await asyncio.to_thread(db.update_user, user_data)
 
         # Check if survey is complete
         if user_data.current_question >= len(SURVEY_QUESTIONS):
             user_data.state = UserState.PENDING_APPROVAL
-            db.update_user(user_data)
+            await asyncio.to_thread(db.update_user, user_data)
 
             # Send completion message
             await stream_rich_message(
@@ -751,18 +777,21 @@ async def handle_survey_option_selection(
             )
 
 
+@serialize_by(_admin_decision_key)
 async def handle_admin_decision(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     """Handle admin's approval/rejection."""
     query = update.callback_query
+    t0 = time.perf_counter()
     await query.answer()
+    t_answer = time.perf_counter() - t0
 
     # Extract decision and user_id from callback data
     # (approve_main_<id>, approve_sub_<id> or reject_<id>)
     action, user_id = query.data.rsplit("_", 1)
     user_id = int(user_id)
-    user_data = db.get_user(user_id)
+    user_data = await asyncio.to_thread(db.get_user, user_id)
 
     if not user_data:
         await query.message.reply_text("User not found in database.")
@@ -788,31 +817,12 @@ async def handle_admin_decision(
         # If we can't get member info, continue with the flow
         pass
 
-    # If user is approved but hasn't joined yet, resend the invite
+    # Already approved: never send a second invite link (e.g. a doubled click)
     if user_data.state == UserState.APPROVED:
-        try:
-            # Revoke old links and generate new one
-            invite_link = await revoke_and_create_invite_link(
-                context.bot, user_data, target_group_id
-            )
-
-            # Notify user with new link
-            await send_rich_message(
-                BOT_TOKEN, user_id, approved_invite_markdown(invite_link)
-            )
-            await query.message.reply_text(
-                f"User {user_data.username or user_id} was already approved. Sent new invite link."
-            )
-        except telegram.error.BadRequest as e:
-            if "rights to manage chat invite link" in str(e).lower():
-                # Send error as new message instead of editing
-                await context.bot.send_message(
-                    chat_id=ADMIN_GROUP_ID,
-                    text="⚠️ Cannot create invite link because bot needs admin rights in the target group. "
-                    "Please make the bot an admin first before approving requests.",
-                )
-            else:
-                raise e
+        await query.message.reply_text(
+            f"User {user_data.username or user_id} was already approved. "
+            "Invite link was already sent, nothing more to do."
+        )
         return
 
     if (
@@ -846,7 +856,7 @@ async def handle_admin_decision(
             # If invite link creation successful, proceed with approval
             user_data.state = UserState.APPROVED
             user_data.approval_group = "sub" if action == "approve_sub" else "main"
-            db.update_user(user_data)
+            await asyncio.to_thread(db.update_user, user_data)
 
             # Notify user
             await send_rich_message(
@@ -862,19 +872,12 @@ async def handle_admin_decision(
                     f"for the {target_label}."
                 ),
             )
-
-            # Export and upload data
-            try:
-                # Export data
-                _, _, csv_path = await export_data()
-                if csv_path:
-                    # Start upload in background
-                    asyncio.create_task(upload_to_drive(context.bot, csv_path))
-            except Exception as e:
-                await context.bot.send_message(
-                    chat_id=ADMIN_GROUP_ID,
-                    text=f"❌ Error exporting/uploading data: {str(e)}",
-                )
+            logger.info(
+                "approve %s: answer=%.2fs total=%.2fs",
+                user_id,
+                t_answer,
+                time.perf_counter() - t0,
+            )
 
         except telegram.error.BadRequest as e:
             if "rights to manage chat invite link" in str(e).lower():
@@ -905,9 +908,10 @@ async def handle_admin_decision(
         user_data.rejection_message_id = reason_msg.message_id
         # Store the original message ID in the answers dict temporarily
         user_data.answers["original_message_id"] = query.message.message_id
-        db.update_user(user_data)
+        await asyncio.to_thread(db.update_user, user_data)
 
 
+@serialize_by(lambda u: u.message.reply_to_message.message_id if u.message and u.message.reply_to_message else None)
 async def handle_rejection_reason(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
@@ -923,7 +927,7 @@ async def handle_rejection_reason(
     replied_msg_id = update.message.reply_to_message.message_id
 
     # Find user with this rejection_message_id
-    all_users = db.get_all_users()
+    all_users = await asyncio.to_thread(db.get_all_users)
     user_data = next(
         (
             user
@@ -948,7 +952,7 @@ async def handle_rejection_reason(
     # Update user state
     user_data.state = UserState.REJECTED
     user_data.rejection_message_id = None
-    db.update_user(user_data)
+    await asyncio.to_thread(db.update_user, user_data)
 
     # Notify user with reason
     await stream_rich_message(
@@ -984,18 +988,6 @@ async def handle_rejection_reason(
         text=f"✅ Rejection completed for {user_data.username or user_data.user_id}\nReason: {rejection_reason}",
     )
 
-    # Export and upload data
-    try:
-        # Export data
-        _, _, csv_path = await export_data()
-        if csv_path:
-            # Start upload in background
-            asyncio.create_task(upload_to_drive(context.bot, csv_path))
-    except Exception as e:
-        await context.bot.send_message(
-            chat_id=ADMIN_GROUP_ID, text=f"❌ Error exporting/uploading data: {str(e)}"
-        )
-
 
 async def export_data(
     update: Update = None, context: ContextTypes.DEFAULT_TYPE = None
@@ -1021,7 +1013,7 @@ async def export_data(
     csv_writer.writerow(headers)
 
     # Get all users from database
-    all_users = db.get_all_users()
+    all_users = await asyncio.to_thread(db.get_all_users)
 
     # Write data rows
     for user in all_users:
@@ -1103,6 +1095,7 @@ Note: Each invite link can only be used once and expires after use.
 /help - Show this help message
 /export - Export user data to CSV
 /stats - Show current statistics
+/resend\\_invite - Resend a fresh invite link to an approved user
 /reset\\_pending\\_approval - Clear all pending approval records
 
 *AI Enrichment Commands:*
@@ -1151,7 +1144,7 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
 
     # Get all users
-    all_users = db.get_all_users()
+    all_users = await asyncio.to_thread(db.get_all_users)
 
     # Calculate stats
     total_users = len(all_users)
@@ -1187,7 +1180,7 @@ async def reset_pending_approval_command(
         return
 
     # Delete pending approval users
-    deleted_count = db.delete_pending_approval_users()
+    deleted_count = await asyncio.to_thread(db.delete_pending_approval_users)
 
     if deleted_count > 0:
         await update.message.reply_text(
@@ -1195,6 +1188,97 @@ async def reset_pending_approval_command(
         )
     else:
         await update.message.reply_text("No pending approval records found to clear.")
+
+
+_UNRESOLVED_MSG = (
+    "❌ Couldn't resolve @{identifier}. Use their numeric Telegram "
+    "user ID, or have them /start the bot once or join a tracked "
+    "group so they are in the database."
+)
+
+
+async def _resolve_user_id(identifier: str) -> Optional[int]:
+    """Numeric ID directly, otherwise look the username up in the DB."""
+    if identifier.isdigit():
+        return int(identifier)
+    for user in await asyncio.to_thread(db.get_all_users):
+        if user.username and user.username.lstrip("@").lower() == identifier.lower():
+            return user.user_id
+    return await asyncio.to_thread(db.find_user_id_by_group_username, identifier)
+
+
+@serialize_by(lambda u: (u.message.text or "").strip().lower())
+async def resend_invite_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    """Send an already-approved user a fresh one-time invite link (old one revoked)."""
+    if update.effective_chat.id != ADMIN_GROUP_ID:
+        await update.message.reply_text(
+            "This command can only be used in the admin group."
+        )
+        return
+
+    parts = (update.message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        await update.message.reply_text(
+            "Usage: /resend_invite @username or /resend_invite <user_id>"
+        )
+        return
+    identifier = parts[1].strip().lstrip("@")
+
+    user_id = await _resolve_user_id(identifier)
+    if user_id is None:
+        await update.message.reply_text(_UNRESOLVED_MSG.format(identifier=identifier))
+        return
+
+    user_data = await asyncio.to_thread(db.get_user, user_id)
+    if user_data is None or user_data.state != UserState.APPROVED:
+        await update.message.reply_text(
+            f"❌ {identifier} is not an approved user, so there is no invite to resend."
+        )
+        return
+
+    if user_data.approval_group == "sub":
+        target_group_id, target_label = TARGET_SUB_GROUP_ID, "sub group"
+    else:
+        target_group_id, target_label = TARGET_GROUP_ID, "main group"
+    name = user_data.username or user_id
+
+    try:
+        member = await context.bot.get_chat_member(target_group_id, user_id)
+        if member.status in ("member", "administrator", "creator"):
+            await update.message.reply_text(
+                f"ℹ️ {name} is already in the {target_label} — no invite sent."
+            )
+            return
+    except telegram.error.BadRequest:
+        pass  # not in the group, continue
+
+    try:
+        invite_link = await revoke_and_create_invite_link(
+            context.bot, user_data, target_group_id
+        )
+    except telegram.error.BadRequest as e:
+        if "rights to manage chat invite link" in str(e).lower():
+            await update.message.reply_text(
+                f"⚠️ Cannot create invite link because bot needs admin rights "
+                f"in the {target_label}."
+            )
+            return
+        raise
+
+    try:
+        await send_rich_message(
+            BOT_TOKEN, user_id, approved_invite_markdown(invite_link)
+        )
+    except Exception as e:
+        await update.message.reply_text(
+            f"⚠️ Created a new link but couldn't DM {name}: {e}\n{invite_link}"
+        )
+        return
+    await update.message.reply_text(
+        f"✅ Sent {name} a new invite link for the {target_label} (old link revoked)."
+    )
 
 
 async def invite_main_command(
@@ -1220,29 +1304,10 @@ async def invite_main_command(
         return
     identifier = parts[1].strip().lstrip("@")
 
-    # Resolve the user: numeric ID directly, otherwise look up username in DB
-    user_id = None
-    if identifier.isdigit():
-        user_id = int(identifier)
-    else:
-        for user in db.get_all_users():
-            if (
-                user.username
-                and user.username.lstrip("@").lower() == identifier.lower()
-            ):
-                user_id = user.user_id
-                break
-        if user_id is None:
-            user_id = await asyncio.to_thread(
-                db.find_user_id_by_group_username, identifier
-            )
-        if user_id is None:
-            await update.message.reply_text(
-                f"❌ Couldn't resolve @{identifier}. Use their numeric Telegram "
-                "user ID, or have them /start the bot once or join a tracked "
-                "group so they are in the database."
-            )
-            return
+    user_id = await _resolve_user_id(identifier)
+    if user_id is None:
+        await update.message.reply_text(_UNRESOLVED_MSG.format(identifier=identifier))
+        return
 
     # Skip if the user is already in the main group
     try:
@@ -1273,9 +1338,9 @@ async def invite_main_command(
         return
 
     # Reuse the existing DB record if present; otherwise create one
-    user_data = db.get_user(user_id)
+    user_data = await asyncio.to_thread(db.get_user, user_id)
     if user_data is None:
-        user_data = db.create_user(user_id, username)
+        user_data = await asyncio.to_thread(db.create_user, user_id, username)
 
     user_data.username = username or user_data.username
     user_data.state = UserState.APPROVED
@@ -1314,38 +1379,6 @@ async def invite_main_command(
             f"⚠️ Invite link created but couldn't message the user "
             f"(they need to /start the bot first). Link for {user_data.username or user_id}: "
             f"{invite_link}"
-        )
-
-
-async def upload_to_drive(bot, csv_path: str) -> None:
-    """Upload CSV file to Google Drive asynchronously."""
-    try:
-        # Create uploader instance
-        uploader = GoogleDriveUploader()
-
-        # Configure folder ID - you should set this in your config.py
-        folder_id = GOOGLE_DRIVE_MAIN_FOLDER_ID
-
-        # Run the upload in a thread pool to not block
-        loop = asyncio.get_running_loop()
-        upload_result = await loop.run_in_executor(
-            None, lambda: uploader.upload_file(csv_path, folder_id)
-        )
-
-        if upload_result:
-            await bot.send_message(
-                chat_id=ADMIN_GROUP_ID,
-                text=f"✅ Successfully uploaded {csv_path} to Google Drive\nLink: {upload_result.get('webViewLink')}",
-            )
-        else:
-            await bot.send_message(
-                chat_id=ADMIN_GROUP_ID,
-                text=f"❌ Failed to upload {csv_path} to Google Drive",
-            )
-
-    except Exception as e:
-        await bot.send_message(
-            chat_id=ADMIN_GROUP_ID, text=f"❌ Error uploading to Google Drive: {str(e)}"
         )
 
 
@@ -1991,7 +2024,7 @@ def main() -> None:
     os.makedirs("./discussion_insights", exist_ok=True)
 
     # Create application
-    application = Application.builder().token(BOT_TOKEN).build()
+    application = Application.builder().token(BOT_TOKEN).concurrent_updates(True).build()
 
     # Set up commands for admin group
     admin_commands = [
@@ -1999,6 +2032,7 @@ def main() -> None:
         ("export", "Export user data to CSV"),
         ("stats", "Show current statistics"),
         ("invite_main", "Invite a sub group member to the main group"),
+        ("resend_invite", "Resend a fresh invite link to an approved user"),
         ("transcribe_audio", "Transcribe an audio file"),
         ("check_transcription_status", "Check status of ongoing transcription"),
         ("enable_ai_insights", "Enable AI enrichment (target group)"),
@@ -2093,6 +2127,11 @@ def main() -> None:
     )
     application.add_handler(
         CommandHandler("invite_main", invite_main_command, filters=admin_group_filter)
+    )
+    application.add_handler(
+        CommandHandler(
+            "resend_invite", resend_invite_command, filters=admin_group_filter
+        )
     )
     application.add_handler(
         CommandHandler(

@@ -77,6 +77,7 @@ class UserStore:
         self._schema = schema
         self._conn: Optional[psycopg.Connection] = None
         self._lock = threading.RLock()
+        self._schema_ready = False
 
     # -- connection handling -------------------------------------------------
 
@@ -89,10 +90,15 @@ class UserStore:
             self._dsn, autocommit=True, row_factory=dict_row, connect_timeout=15
         )
         schema = sql.Identifier(self._schema)
+        # DDL only needs to run once per process; reconnects just set search_path.
         for stmt in _DDL:
-            conn.execute(sql.SQL(stmt).format(schema=schema))
+            if not self._schema_ready or not stmt.startswith(
+                ("CREATE", "ALTER")
+            ):
+                conn.execute(sql.SQL(stmt).format(schema=schema))
             if stmt.startswith("CREATE SCHEMA"):
                 conn.execute(sql.SQL("SET search_path TO {}").format(schema))
+        self._schema_ready = True
         return conn
 
     def _run(self, fn: Callable[[psycopg.Connection], T]) -> T:

@@ -1,8 +1,10 @@
 import asyncio
 import json
 import logging
+import os
 import sys
 
+import pytest
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -21,6 +23,14 @@ from ai_enrichment import (
     generate_enrichment_reply,
     search_web,
     serialize_messages,
+)
+
+
+# These hit real LLM/search APIs, so they only run on demand:
+#   RUN_LIVE_TESTS=1 pytest test_enrichment_live.py
+# (or run the file directly: python test_enrichment_live.py [osint|coinbase|poll])
+live = pytest.mark.skipif(
+    not os.getenv("RUN_LIVE_TESTS"), reason="live API test; set RUN_LIVE_TESTS=1"
 )
 
 
@@ -137,6 +147,8 @@ async def run_flow(message_text: str, label: str):
         print("Poll evaluation returned None (both providers failed)")
 
 
+@live
+@pytest.mark.asyncio
 async def test_coinbase():
     message_text = (
         "The crossfire casualties of AI ... real and happening ... "
@@ -146,6 +158,8 @@ async def test_coinbase():
     await run_flow(message_text, "Coinbase CEO AI crossfire casualties")
 
 
+@live
+@pytest.mark.asyncio
 async def test_osint():
     message_text = (
         "recently saw this pretty cool agent skills to do OSINT.\n\n"
@@ -155,6 +169,8 @@ async def test_osint():
     await run_flow(message_text, "Claude-OSINT GitHub repo")
 
 
+@live
+@pytest.mark.asyncio
 async def test_poll_only():
     print("=" * 60)
     print("TEST: Poll Evaluation Only (instructor structured output)")
