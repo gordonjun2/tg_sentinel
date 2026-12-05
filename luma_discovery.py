@@ -39,7 +39,7 @@ from openai import OpenAI
 from pydantic import BaseModel, Field
 
 from config import (
-    ADMIN_GROUP_ID,
+    TARGET_GROUP_ID as DEFAULT_TARGET_GROUP_ID,
     BOT_TOKEN,
     OPENAI_API_KEY,
     OPENAI_ENRICHMENT_MODEL,
@@ -61,7 +61,7 @@ REPORT_JSON = os.path.join(_PROJECT_ROOT, "tmp", "luma-sg-events.json")
 REPORT_MD = os.path.join(_PROJECT_ROOT, "tmp", "luma-sg-events.md")
 
 TARGET_GROUP_ID = int(
-    os.getenv("LUMA_DISCOVERY_TARGET_GROUP_ID", "") or ADMIN_GROUP_ID
+    os.getenv("LUMA_DISCOVERY_TARGET_GROUP_ID", "") or DEFAULT_TARGET_GROUP_ID
 )
 
 # ---------------------------------------------------------------------------
@@ -283,13 +283,20 @@ You are given an event name and its Luma description. Return:
   "lunch will be provided", "dinner is on us", "catered dinner for
   attendees").
   When in doubt, choose "none".
-- food_evidence: 0-3 VERBATIM quotes from the description (each under
-  200 characters) that prove food is PROVIDED to attendees — not
+- food_evidence: 0-3 VERBATIM quotes from the description (each at most
+  20 words) that prove food is PROVIDED to attendees — not
   merely that a meal, lunch or dinner is mentioned. Empty list if
   level is "none". Never paraphrase or invent quotes. Never quote a
   schedule line such as "12:00-13:00 Lunch Break" as evidence, and
   never quote title/format lines like "merchant leadership lunch" or
   "continue the conversation over dinner" as evidence.
+  If the sentence containing the food wording is longer than 20 words,
+  quote only a contiguous, word-for-word excerpt of it (at most 20
+  words) that keeps the food wording, e.g. from "X invites senior
+  leaders to a private C-suite dinner on 07 Dec on AI in finance and
+  the infrastructure it takes to support adoption." quote "invites
+  senior leaders to a private C-suite dinner". Do not add "..." and
+  do not reword. Shorter sentences are quoted whole.
 - context: one punchy sentence (max 20 words) describing what the
   event actually is. Plain text, no emojis.
 """
@@ -370,6 +377,27 @@ def _normalize(text: str) -> str:
     return _NORM_WS.sub(" ", text).lower().strip()
 
 
+def _mark_excerpt(quote: str, description: str) -> str:
+    """Add "…" to a quote that is only part of its sentence in the description.
+
+    A leading "…" if text precedes it within the sentence, a trailing "…" if
+    the sentence continues after it. Whole sentences/lines stay unchanged.
+    """
+    flat = re.sub(r"[ \t]+", " ", description.lower())
+    flat = re.sub(r"\s*\n\s*", "\n", flat)
+    needle = " ".join(quote.lower().split())
+    idx = flat.find(needle)
+    if idx < 0:
+        return quote
+    before = flat[:idx].rstrip(" ")
+    after = flat[idx + len(needle):].lstrip(" ")
+    starts_clean = not before or before[-1] in ".!?:;\n•*-–—"
+    ends_clean = (
+        not after or after[0] == "\n" or quote.rstrip()[-1:] in ".!?:;"
+    )
+    return ("" if starts_clean else "…") + quote + ("" if ends_clean else "…")
+
+
 def validate_evidence(
     quotes: List[str], description: str, max_quotes: int = 3
 ) -> List[str]:
@@ -383,7 +411,7 @@ def validate_evidence(
             continue
         needle = _normalize(quote)[:300]
         if needle and needle in haystack:
-            validated.append(" ".join(quote.split()))
+            validated.append(_mark_excerpt(" ".join(quote.split()), description))
         if len(validated) >= max_quotes:
             break
     return validated
@@ -523,6 +551,11 @@ RICH_MAX_BLOCKS = 460  # rich messages allow up to 500 blocks
 # digest is rendered inline as rich Telegram message(s).
 DIGEST_AS_MD_FILE = os.getenv("LUMA_DISCOVERY_MD_DIGEST", "0") == "1"
 
+# Plain sendMessage digest by default: rich messages put paragraph/blockquote
+# margins between blocks, which looks loose on mobile. Set
+# LUMA_DISCOVERY_RICH=1 to send rich messages (falls back to plain on error).
+DIGEST_RICH = os.getenv("LUMA_DISCOVERY_RICH", "0") == "1"
+
 
 def _event_rows(entry: dict) -> List[tuple]:
     """(emoji, label, value) rows for one event."""
@@ -572,6 +605,63 @@ def _strongest_evidence(quotes: list) -> list:
     return [max(quotes, key=lambda q: len(_STRONG_FOOD_RE.findall(q)))]
 
 
+EVIDENCE_MAX_WORDS = 20
+_FOOD_WORD_RE = re.compile(
+    r"(?:dinner|lunch|breakfast|brunch|buffet|meal|food|drinks?|snacks?|"
+    r"canap\w+|bites?|refreshments?|coffee|pastr\w+|pizza|dessert|"
+    r"cocktails?|beer|wine|ice cream|f&b|catered|tea)\b",
+    re.IGNORECASE,
+)
+
+
+_PROVISION_WORD_RE = re.compile(
+    r"(?:free|complimentary|provided|included|catered|served|covered|house|"
+    r"us)\b",
+    re.IGNORECASE,
+)
+_EDGE_STOPWORDS = {
+    "a", "an", "the", "and", "or", "of", "to", "in", "on", "at", "for", "with",
+    "by", "from", "as", "is", "are", "be", "will", "we", "you", "our", "your",
+    "then", "also", "this", "that", "it", "its",
+}
+
+
+def _word_core(word: str) -> str:
+    return word.strip("\"'“”‘’()[],.;:!?-—")
+
+
+def _shorten_evidence(quote: str) -> str:
+    """Trim a long quote (> EVIDENCE_MAX_WORDS words) to a window around the
+    food wording, e.g. "…invites senior leaders to a private dinner…".
+
+    Quotes at or under the limit are returned unchanged.
+    """
+    words = quote.split()
+    if len(words) <= EVIDENCE_MAX_WORDS:
+        return quote
+    food = [i for i, w in enumerate(words) if _FOOD_WORD_RE.match(_word_core(w))]
+    if not food:
+        return quote
+    prov = [i for i, w in enumerate(words) if _PROVISION_WORD_RE.match(_word_core(w))]
+    if prov:
+        # Food word + the provision word closest to it.
+        f, p = min(
+            ((f, p) for f in food for p in prov), key=lambda fp: abs(fp[0] - fp[1])
+        )
+        lo, hi = min(f, p), max(f, p)
+    else:
+        lo = hi = food[0]
+    start = max(0, lo - 9)
+    end = min(len(words), hi + 2)  # exclusive
+    # Don't leave dangling connectives at either edge ("... on the").
+    while end - 1 > hi and _word_core(words[end - 1]).lower() in _EDGE_STOPWORDS:
+        end -= 1
+    while start < lo and _word_core(words[start]).lower() in _EDGE_STOPWORDS:
+        start += 1
+    snippet = " ".join(words[start:end]).strip(" ,;:-—")
+    return ("…" if start > 0 else "") + snippet + ("…" if end < len(words) else "")
+
+
 def _event_blocks(index: int, entry: dict) -> tuple:
     """(rich_html, legacy_html) blocks for one event.
 
@@ -587,26 +677,22 @@ def _event_blocks(index: int, entry: dict) -> tuple:
     icon = FOOD_ICON
     evidence = "\n".join(
         f"<i>“{' '.join(html.escape(q).split())}”</i>"
-        for q in _strongest_evidence(entry.get("food_evidence", []))
+        for q in map(_shorten_evidence, _strongest_evidence(entry.get("food_evidence", [])))
     )
     start_dt = datetime.fromisoformat(entry["start_iso"]).astimezone(SGT)
-    details = [
-        f"📅 <b>{start_dt.strftime('%a %d %b %Y')}</b> · "
+    when = (
+        f"📅 <b>{start_dt.strftime('%a %d %b %Y')}</b>\u00a0\u00a0·\u00a0\u00a0"
         f"🕕 {start_dt.strftime('%H:%M')} SGT"
-    ]
+    )
+    if entry.get("venue"):
+        when += f"\u00a0\u00a0·📍{html.escape(' '.join(entry['venue'].split()))}"
+    elif entry.get("venue_hidden"):
+        when += "\u00a0\u00a0·📍Register first"
 
-    rich = (
-        f"<p><b>{title}</b></p>"
-        + (f"<blockquote>{icon} {evidence}</blockquote>" if evidence else "")
-        + "".join(f"<p>{d}</p>" for d in details)
-        + "<p>&nbsp;</p>"
-    )
-    legacy = (
-        f"{title}\n"
-        + (f"<blockquote>{icon} {evidence}</blockquote>\n" if evidence else "")
-        + "\n".join(details)
-        + "\n"
-    )
+    quote_legacy = f"<blockquote>{icon} {evidence}</blockquote>\n" if evidence else ""
+    quote_rich = f"<blockquote>{icon} {evidence}</blockquote>" if evidence else ""
+    rich = f"<p><b>{title}</b></p>{quote_rich}<p>{when}</p><p>&nbsp;</p>"
+    legacy = f"<b>{title}</b>\n{quote_legacy}{when}\n"
     return rich, legacy
 
 
@@ -653,7 +739,12 @@ def build_digest(new_entries: list, period_label: str) -> list:
             next_legacy = current[1] + "\n\n" + legacy
         current = (next_rich, next_legacy)
     messages.append(current)
-    return messages
+    # No trailing gap after the last event of each message.
+    spacer = "<p>&nbsp;</p>"
+    return [
+        (rich.removesuffix(spacer), legacy.rstrip("\n"))
+        for rich, legacy in messages
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -764,6 +855,8 @@ def send_telegram_digest(digest: list) -> bool:
     Falls back to legacy sendMessage per message if rich messages are
     rejected (unsupported Bot API version, bad content, etc.).
     """
+    if not DIGEST_RICH:
+        return send_telegram([legacy for _, legacy in digest])
     if not BOT_TOKEN or not TARGET_GROUP_ID:
         logger.warning("Telegram skipped (BOT_TOKEN/TARGET_GROUP_ID missing)")
         return False
@@ -845,7 +938,10 @@ def entry_from_api(entry: dict, category: str) -> Optional[dict]:
         start_dt = datetime.fromisoformat(start_raw.replace("Z", "+00:00")).astimezone(SGT)
     except ValueError:
         return None
-    address = (event.get("geo_address_info") or {}).get("address") or ""
+    geo = event.get("geo_address_info") or {}
+    address = geo.get("address") or ""
+    # Luma hides the street address until the guest registers.
+    address_hidden = not address and geo.get("mode") == "obfuscated"
     return {
         "event_api_id": api_id,
         "name": name,
@@ -855,6 +951,7 @@ def entry_from_api(entry: dict, category: str) -> Optional[dict]:
         "url": event.get("url") or api_id,
         "category": category,
         "venue": address,
+        "venue_hidden": address_hidden,
         "guest_count": entry.get("guest_count") or 0,
         "show_guest_list": bool(event.get("show_guest_list")),
         "registration_availability": entry.get("registration_availability"),
