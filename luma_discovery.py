@@ -683,7 +683,8 @@ def _event_blocks(index: int, entry: dict) -> tuple:
     summary = " ".join((entry.get("food_summary") or "").split()[:5])
     if not summary:
         # Older catalog entries: fall back to the level label sans emoji.
-        label = LEVEL_LABELS.get(entry.get("level"), "")
+        level = entry.get("level")
+        label = LEVEL_LABELS.get(level, "") if level != "none" else ""
         summary = label.split(" ", 1)[-1] if label else ""
     evidence = f"<i>{html.escape(summary)}</i>" if summary else ""
     start_dt = datetime.fromisoformat(entry["start_iso"]).astimezone(SGT)
