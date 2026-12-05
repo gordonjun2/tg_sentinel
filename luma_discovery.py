@@ -521,7 +521,7 @@ RICH_MAX_BLOCKS = 460  # rich messages allow up to 500 blocks
 # When true, the digest is written to a .md file and sent as a document
 # (bot sends the top summary message + the file). When false, the full
 # digest is rendered inline as rich Telegram message(s).
-DIGEST_AS_MD_FILE = os.getenv("LUMA_DISCOVERY_MD_DIGEST", "1") != "0"
+DIGEST_AS_MD_FILE = os.getenv("LUMA_DISCOVERY_MD_DIGEST", "0") == "1"
 
 
 def _event_rows(entry: dict) -> List[tuple]:
@@ -549,6 +549,29 @@ def _event_details(entry: dict) -> List[str]:
     return [f"{e} {v}" for e, _, v in _event_rows(entry)]
 
 
+# Icon shown before the evidence quote in the Telegram digest (no text label).
+FOOD_ICON = "🍽️"
+
+_STRONG_FOOD_RE = re.compile(
+    r"\b(free|complimentary|on us|on the house|provided|included|catered|"
+    r"served|will be (?:served|provided)|covered)\b",
+    re.IGNORECASE,
+)
+
+
+def _strongest_evidence(quotes: list) -> list:
+    """Pick the single best food-evidence quote (as a 0/1-item list).
+
+    The model returns quotes unranked, so prefer the one with the most
+    explicit provision wording (free/provided/included/...); ties go to
+    the earliest quote.
+    """
+    quotes = [q for q in quotes if q and q.strip()]
+    if not quotes:
+        return []
+    return [max(quotes, key=lambda q: len(_STRONG_FOOD_RE.findall(q)))]
+
+
 def _event_blocks(index: int, entry: dict) -> tuple:
     """(rich_html, legacy_html) blocks for one event.
 
@@ -557,30 +580,32 @@ def _event_blocks(index: int, entry: dict) -> tuple:
     """
     url = f"https://luma.com/{entry['url'].rstrip('/').split('/')[-1]}"
     title = (
-        f"{index} · "
+        f"{index}. "
         f'<a href="{html.escape(url, quote=True)}">'
         f"{html.escape(entry['name'])}</a>"
     )
-    food = html.escape(LEVEL_LABELS.get(entry["level"], entry["level"]))
-    evidence = " / ".join(
-        f"“{' '.join(html.escape(q).split())}”"
-        for q in entry.get("food_evidence", [])[:2]
+    icon = FOOD_ICON
+    evidence = "\n".join(
+        f"<i>“{' '.join(html.escape(q).split())}”</i>"
+        for q in _strongest_evidence(entry.get("food_evidence", []))
     )
-    details = [html.escape(d) for d in _event_details(entry)]
+    start_dt = datetime.fromisoformat(entry["start_iso"]).astimezone(SGT)
+    details = [
+        f"📅 <b>{start_dt.strftime('%a %d %b %Y')}</b> · "
+        f"🕕 {start_dt.strftime('%H:%M')} SGT"
+    ]
 
     rich = (
-        f"<h3>{title}</h3>"
-        f"<blockquote><b>{food}</b>"
-        + (f"<br>{evidence}" if evidence else "")
-        + "</blockquote><ul>"
-        + "".join(f"<li>{d}</li>" for d in details)
-        + "</ul>"
+        f"<p><b>{title}</b></p>"
+        + (f"<blockquote>{icon} {evidence}</blockquote>" if evidence else "")
+        + "".join(f"<p>{d}</p>" for d in details)
+        + "<p>&nbsp;</p>"
     )
     legacy = (
-        f"{title}\n<blockquote><b>{food}</b>"
-        + (f"\n{evidence}" if evidence else "")
-        + "</blockquote>\n"
+        f"{title}\n"
+        + (f"<blockquote>{icon} {evidence}</blockquote>\n" if evidence else "")
         + "\n".join(details)
+        + "\n"
     )
     return rich, legacy
 
