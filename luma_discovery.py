@@ -39,7 +39,7 @@ from openai import OpenAI
 from pydantic import BaseModel, Field
 
 from config import (
-    ADMIN_GROUP_ID as DEFAULT_TARGET_GROUP_ID,
+    TARGET_GROUP_ID as DEFAULT_TARGET_GROUP_ID,
     BOT_TOKEN,
     OPENAI_API_KEY,
     OPENAI_ENRICHMENT_MODEL,
@@ -60,7 +60,7 @@ LOCK_FILE = os.path.join(_PROJECT_ROOT, "data", "luma_discovery.lock")
 REPORT_JSON = os.path.join(_PROJECT_ROOT, "tmp", "luma-sg-events.json")
 REPORT_MD = os.path.join(_PROJECT_ROOT, "tmp", "luma-sg-events.md")
 
-# Destination chat: admin group by default (override via env).
+# Destination chat: target group by default (override via env).
 TARGET_GROUP_ID = int(
     os.getenv("LUMA_DISCOVERY_TARGET_GROUP_ID", "") or DEFAULT_TARGET_GROUP_ID
 )
@@ -298,6 +298,9 @@ You are given an event name and its Luma description. Return:
   the infrastructure it takes to support adoption." quote "invites
   senior leaders to a private C-suite dinner". Do not add "..." and
   do not reword. Shorter sentences are quoted whole.
+- food_summary: what food is provided, in 5 words or fewer, plain
+  text, no quotes, no emojis (e.g. "Free dinner", "Light bites and
+  drinks", "Catered lunch"). Empty string if level is "none".
 - context: one punchy sentence (max 20 words) describing what the
   event actually is. Plain text, no emojis.
 """
@@ -307,6 +310,7 @@ class EventContext(BaseModel):
     is_relevant: bool
     level: str
     food_evidence: List[str] = Field(default_factory=list)
+    food_summary: str = ""
     context: str = ""
 
 
@@ -676,10 +680,12 @@ def _event_blocks(index: int, entry: dict) -> tuple:
         f"{html.escape(entry['name'])}</a>"
     )
     icon = FOOD_ICON
-    evidence = "\n".join(
-        f"<i>“{' '.join(html.escape(q).split())}”</i>"
-        for q in map(_shorten_evidence, _strongest_evidence(entry.get("food_evidence", [])))
-    )
+    summary = " ".join((entry.get("food_summary") or "").split()[:5])
+    if not summary:
+        # Older catalog entries: fall back to the level label sans emoji.
+        label = LEVEL_LABELS.get(entry.get("level"), "")
+        summary = label.split(" ", 1)[-1] if label else ""
+    evidence = f"<i>{html.escape(summary)}</i>" if summary else ""
     start_dt = datetime.fromisoformat(entry["start_iso"]).astimezone(SGT)
     when = (
         f"📅 <b>{start_dt.strftime('%a %d %b %Y')}</b>\u00a0\u00a0·\u00a0\u00a0"
@@ -692,8 +698,8 @@ def _event_blocks(index: int, entry: dict) -> tuple:
 
     quote_legacy = f"<blockquote>{icon} {evidence}</blockquote>\n" if evidence else ""
     quote_rich = f"<blockquote>{icon} {evidence}</blockquote>" if evidence else ""
-    rich = f"<p><b>{title}</b></p>{quote_rich}<p>{when}</p><p>&nbsp;</p>"
-    legacy = f"<b>{title}</b>\n{quote_legacy}{when}\n"
+    rich = f"<p><b>{title}</b></p>{quote_rich}<p>{when}</p>"
+    legacy = f"<b>{title}</b>\n{quote_legacy}{when}"
     return rich, legacy
 
 
@@ -740,12 +746,7 @@ def build_digest(new_entries: list, period_label: str) -> list:
             next_legacy = current[1] + "\n\n" + legacy
         current = (next_rich, next_legacy)
     messages.append(current)
-    # No trailing gap after the last event of each message.
-    spacer = "<p>&nbsp;</p>"
-    return [
-        (rich.removesuffix(spacer), legacy.rstrip("\n"))
-        for rich, legacy in messages
-    ]
+    return messages
 
 
 # ---------------------------------------------------------------------------
@@ -987,6 +988,7 @@ def enrich_event(base: dict, client: DiscoveryClient) -> dict:
         {
             "level": result.level if result.is_relevant else "none",
             "food_evidence": evidence,
+            "food_summary": " ".join(result.food_summary.split()[:5]),
             "context": result.context.strip(),
             "is_relevant": result.is_relevant,
         }
