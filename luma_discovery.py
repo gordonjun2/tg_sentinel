@@ -39,7 +39,7 @@ from openai import OpenAI
 from pydantic import BaseModel, Field
 
 from config import (
-    TARGET_GROUP_ID as DEFAULT_TARGET_GROUP_ID,
+    ADMIN_GROUP_ID as DEFAULT_TARGET_GROUP_ID,
     BOT_TOKEN,
     OPENAI_API_KEY,
     OPENAI_ENRICHMENT_MODEL,
@@ -60,6 +60,7 @@ LOCK_FILE = os.path.join(_PROJECT_ROOT, "data", "luma_discovery.lock")
 REPORT_JSON = os.path.join(_PROJECT_ROOT, "tmp", "luma-sg-events.json")
 REPORT_MD = os.path.join(_PROJECT_ROOT, "tmp", "luma-sg-events.md")
 
+# Destination chat: admin group by default (override via env).
 TARGET_GROUP_ID = int(
     os.getenv("LUMA_DISCOVERY_TARGET_GROUP_ID", "") or DEFAULT_TARGET_GROUP_ID
 )
