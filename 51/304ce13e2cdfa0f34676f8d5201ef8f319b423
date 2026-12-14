@@ -1,0 +1,30 @@
+gmail_calendar/llm.py
+  s_8c915d3c1a0aec::t_18e38aee3b6d9a 101
+ai_enrichment.py
+  s_8c915d3c1a0aec::t_18e38aee3b6d9a 582,764,898
+partner_message_summarisation/summarizer.py
+  s_8c915d3c1a0aec::t_18e38aee3b6d9a 296
+luma_discovery.py
+  s_8c915d3c1a0aec::t_18e38aee3b6d9a 365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "51304ce13e2cdfa0f34676f8d5201ef8f319b423",
+  "prompts": {},
+  "humans": {
+    "h_54650ae5e74c9c": {
+      "author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  },
+  "sessions": {
+    "s_8c915d3c1a0aec": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8d194c33-6ae8-4f21-84a0-947e27423510",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  }
+}
