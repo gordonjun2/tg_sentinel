@@ -1,0 +1,32 @@
+partner_message_summarisation/summarizer.py
+  s_8c915d3c1a0aec::t_79ccd41ed6bbda 286
+.env.example
+  s_8c915d3c1a0aec::t_da43b507c19410 12,42
+check_api_keys.py
+  s_8c915d3c1a0aec::t_231eb7013485d1 13
+config.py
+  s_8c915d3c1a0aec::t_f4a2b3244282ea 84,216
+llm_chain.py
+  s_8c915d3c1a0aec::t_086507be8dd101 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e2dee0beebf72c9035bf447109cb06004f60be3b",
+  "prompts": {},
+  "humans": {
+    "h_54650ae5e74c9c": {
+      "author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  },
+  "sessions": {
+    "s_8c915d3c1a0aec": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8d194c33-6ae8-4f21-84a0-947e27423510",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Gordon Oh <gordonoh@yahoo.com.sg>"
+    }
+  }
+}
