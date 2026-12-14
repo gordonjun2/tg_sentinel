@@ -98,6 +98,7 @@ def _score_with_openai(email: dict) -> ImportanceResult:
         ],
         response_model=ImportanceResult,
         max_retries=2,
+        reasoning_effort="none",  # gpt-6-luna: function tools (instructor) need effort none on chat completions
     )
 
 

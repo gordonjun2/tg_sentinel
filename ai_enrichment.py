@@ -579,6 +579,7 @@ def classify_worthiness(context_text: str) -> dict:
                 {"role": "user", "content": context_text},
             ],
             max_retries=2,
+            reasoning_effort="none",  # gpt-6-luna: function tools (instructor) need effort none on chat completions
         )
 
     try:
@@ -760,6 +761,7 @@ def score_url_content(url: str, content: str) -> URLScore:
                 {"role": "user", "content": prompt},
             ],
             max_retries=2,
+            reasoning_effort="none",  # gpt-6-luna: function tools (instructor) need effort none on chat completions
         )
 
     try:
@@ -893,6 +895,7 @@ Based on the conversation and context above, would this topic make for a fun, en
                 {"role": "user", "content": user_message},
             ],
             max_retries=2,
+            reasoning_effort="none",  # gpt-6-luna: function tools (instructor) need effort none on chat completions
         )
 
     try:

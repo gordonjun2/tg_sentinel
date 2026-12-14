@@ -362,6 +362,7 @@ def classify_event(name: str, description: str) -> EventContext:
                 {"role": "user", "content": user_prompt},
             ],
             max_retries=2,
+            reasoning_effort="none",  # gpt-6-luna: function tools (instructor) need effort none on chat completions
         )
 
     outcome = run_llm_chain(

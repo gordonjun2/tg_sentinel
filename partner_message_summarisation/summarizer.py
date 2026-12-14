@@ -293,6 +293,7 @@ def _call_openai(system_prompt: str, response_model: type, text: str):
         ],
         response_model=response_model,
         max_retries=2,
+        reasoning_effort="none",  # gpt-6-luna: function tools (instructor) need effort none on chat completions
     )
 
 
