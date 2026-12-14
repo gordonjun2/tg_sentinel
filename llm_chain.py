@@ -17,7 +17,7 @@ fallback provider if any.
 
 Usage:
     outcome = run_llm_chain("score_url", [
-        ("openai", "gpt-5-mini", lambda: call_openai()),
+        ("openai", "gpt-6-luna", lambda: call_openai()),
     ])
     outcome.result, outcome.provider
 """

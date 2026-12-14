@@ -97,7 +97,6 @@ def _score_with_openai(email: dict) -> ImportanceResult:
             {"role": "user", "content": _user_prompt(email)},
         ],
         response_model=ImportanceResult,
-        temperature=0.2,
         max_retries=2,
     )
 

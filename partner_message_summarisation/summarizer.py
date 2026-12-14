@@ -283,7 +283,7 @@ def _call_openai(system_prompt: str, response_model: type, text: str):
     import instructor
 
     patched = instructor.from_openai(client)
-    # NOTE: no `temperature` — gpt-5 series models only accept the provider
+    # NOTE: no `temperature` — gpt-5+ series models only accept the provider
     # default (1) and reject any other value with a 400.
     return patched.chat.completions.create(
         model=SENTINEL_OPENAI_DIGEST_MODEL,

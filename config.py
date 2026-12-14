@@ -81,7 +81,7 @@ if not FIRECRAWL_API_KEY:
 
 AI_CONTEXT_WINDOW = int(os.getenv("AI_CONTEXT_WINDOW", "3"))
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-OPENAI_ENRICHMENT_MODEL = os.getenv("OPENAI_ENRICHMENT_MODEL", "gpt-5-mini")
+OPENAI_ENRICHMENT_MODEL = os.getenv("OPENAI_ENRICHMENT_MODEL", "gpt-6-luna")
 AI_ENRICHMENT_ENABLED_DEFAULT = (
     os.getenv("AI_ENRICHMENT_ENABLED_DEFAULT", "true").lower() == "true"
 )
@@ -213,7 +213,7 @@ DATABASE_URL = os.getenv("DATABASE_URL")  # postgres://user:pass@host:5432/db
 SISC_GROUP_REGEX = os.getenv("SISC_GROUP_REGEX", r"^SISC <>")
 SENTINEL_TIMEZONE = os.getenv("SENTINEL_TIMEZONE", "Asia/Singapore")
 SENTINEL_SUMMARY_TIME = os.getenv("SENTINEL_SUMMARY_TIME", "19:00")  # HH:MM local tz
-SENTINEL_OPENAI_DIGEST_MODEL = os.getenv("SENTINEL_OPENAI_DIGEST_MODEL", "gpt-5-mini")
+SENTINEL_OPENAI_DIGEST_MODEL = os.getenv("SENTINEL_OPENAI_DIGEST_MODEL", "gpt-6-luna")
 SENTINEL_SESSION_NAME = os.getenv(
     "SENTINEL_SESSION_NAME",
     os.path.join(_PROJECT_ROOT, "partner_message_summarisation/data/sentinel_listener"),
